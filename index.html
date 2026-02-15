@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sledování Opravy - NTS IT</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .timeline-line {
+            position: absolute;
+            left: 15px;
+            top: 24px;
+            bottom: 0;
+            width: 2px;
+            background-color: #e5e7eb;
+            z-index: 0;
+        }
+        .timeline-item:last-child .timeline-line {
+            display: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-gray-800 font-sans">
+
+    <div class="max-w-3xl mx-auto bg-white shadow-xl min-h-screen pb-10">
+        
+        <div class="bg-slate-900 text-white p-6 md:p-10">
+            <h1 class="text-3xl font-bold mb-2">NTS IT Servis</h1>
+            <h2 class="text-xl text-slate-300 font-medium">Oprava / reklamace zařízení: Notebook HP: Maminka</h2>
+        </div>
+
+        <div class="p-6 md:p-10">
+            <div class="bg-blue-50 border-l-4 border-blue-500 p-4 mb-8 text-sm text-gray-700 leading-relaxed rounded-r">
+                Oprava / reklamace je vždy řešena ku prospěchu zákazníka. Postup můžete sledovat níže. Řešení problému zpravidla nezabere více než 64 dní. Po tuto dobu je zákazníkovi poskytnut náhradní stroj, který nabízí stejné funkce jako původní. Výsledkem opravy / reklamace může být: oprava / vrácení plné kupní částky u jakéhokoliv prodejce / výměna za nový stejný kus / výměna za jiné zařízení se stejnými nebo lepšími funkcemi. 
+                <br><strong class="block mt-2">Stav sledujte zde:</strong>
+            </div>
+
+            <div id="timeline-container" class="space-y-0">
+                <div class="flex justify-center p-10">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-900"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
+        import { getDatabase, ref, onValue, update } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDBIvRbu5uU79OvRW57HGAIxolXJdNjsaU",
+            authDomain: "reklamace-maminka-hp.firebaseapp.com",
+            databaseURL: "https://reklamace-maminka-hp-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "reklamace-maminka-hp",
+            storageBucket: "reklamace-maminka-hp.firebasestorage.app",
+            messagingSenderId: "37365360489",
+            appId: "1:37365360489:web:19300239ff8c42531afff8"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        const container = document.getElementById('timeline-container');
+
+        onValue(ref(db, 'steps'), (snapshot) => {
+            container.innerHTML = "";
+            const data = snapshot.val();
+            
+            if (!data) {
+                container.innerHTML = '<p class="text-center text-gray-500">Žádné záznamy o průběhu reklamace.</p>';
+                return;
+            }
+
+            const stepsArray = Object.entries(data).map(([key, value]) => {
+                return { id: key, ...value };
+            });
+
+            // Sort Descending
+            stepsArray.sort((a, b) => new Date(b.datetime) - new Date(a.datetime));
+
+            stepsArray.forEach((step, index) => {
+                const isNewest = index === 0;
+                
+                const dotColor = isNewest ? 'bg-red-600' : 'bg-gray-400';
+                const textWeight = isNewest ? 'font-bold text-gray-900' : 'font-normal text-gray-600';
+                const dateObj = new Date(step.datetime);
+                const dateStr = dateObj.toLocaleDateString('cs-CZ');
+                const timeStr = dateObj.toLocaleTimeString('cs-CZ', {hour: '2-digit', minute:'2-digit'});
+
+                // Logic for displaying Note
+                const noteHtml = step.note 
+                    ? `<div class="mt-2 text-sm text-gray-500 bg-gray-50 p-2 rounded border border-gray-100">Poznámka: ${step.note}</div>` 
+                    : '';
+
+                // Logic for User Request / Interaction
+                let requestHtml = '';
+                if (step.userRequest) {
+                    let interactionArea = '';
+                    
+                    if (step.userResponse) {
+                        // Already answered
+                        const isYes = step.userResponse === 'ANO';
+                        const icon = isYes 
+                            ? `<svg class="w-6 h-6 text-green-500 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`
+                            : `<svg class="w-6 h-6 text-red-500 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>`;
+                        
+                        const msg = isYes ? "Děkujeme za informaci!" : "Vaše odpověď je přijata.";
+                        
+                        interactionArea = `
+                            <div class="mt-2 flex items-center p-3 bg-gray-50 rounded">
+                                ${icon}
+                                <span class="text-sm font-semibold text-gray-700">${msg}</span>
+                            </div>
+                        `;
+                    } else {
+                        // Needs answer
+                        interactionArea = `
+                            <div class="mt-3 flex gap-4">
+                                <button onclick="window.sendResponse('${step.id}', 'ANO')" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-2 rounded font-bold transition shadow-md">ANO</button>
+                                <button onclick="window.sendResponse('${step.id}', 'NE')" class="flex-1 bg-red-500 hover:bg-red-600 text-white py-2 rounded font-bold transition shadow-md">NE</button>
+                            </div>
+                        `;
+                    }
+
+                    requestHtml = `
+                        <div class="mt-4 border-t pt-3 border-dashed border-red-200">
+                            <p class="text-red-600 font-bold">Nutný zásah uživatele: ${step.userRequest}</p>
+                            ${interactionArea}
+                        </div>
+                    `;
+                }
+
+                const itemHtml = `
+                <div class="timeline-item relative pl-8 pb-8">
+                    <div class="timeline-line"></div>
+                    
+                    <div class="absolute left-0 top-1 w-8 h-8 rounded-full ${dotColor} flex items-center justify-center border-4 border-white z-10 shadow-sm"></div>
+                    
+                    <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition">
+                        <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center mb-1">
+                            <h3 class="text-lg ${textWeight}">${step.name}</h3>
+                            <span class="text-sm text-gray-500 whitespace-nowrap">${dateStr} ${timeStr}</span>
+                        </div>
+                        <p class="text-sm text-gray-600 mb-2">Místo: ${step.place}</p>
+                        
+                        ${noteHtml}
+                        ${requestHtml}
+                    </div>
+                </div>
+                `;
+                container.innerHTML += itemHtml;
+            });
+        });
+
+        // Expose function globally for button clicks
+        window.sendResponse = (id, response) => {
+            update(ref(db, 'steps/' + id), {
+                userResponse: response
+            });
+        }
+    </script>
+</body>
+</html>
